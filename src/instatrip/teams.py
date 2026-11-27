@@ -94,7 +94,7 @@ def ingest(
     )
     frames: list[FrameInfo] = []
     for path, tc in kept:
-        texts = ocr_images([path], min_confidence=ocr_confidence, languages=("fr", "en"))
+        texts = ocr_images([path], min_confidence=ocr_confidence)
         frames.append(
             FrameInfo(timecode=tc, path=str(path), ocr=texts[0] if texts else "")
         )

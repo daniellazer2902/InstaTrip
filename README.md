@@ -80,7 +80,7 @@ uv run instatrip veille    # skill instatrip-veille : contenu complet, liens, ve
 uv run instatrip vault     # une note par ressource dans VAULT_VEILLE_DIR
 ```
 
-La phase `veille` restitue tout ce que dit la vidéo (une liste « 20 points » est reconstituée en entier à partir de la transcription et de l'OCR des frames), analyse les dépôts à partir de leur README et rend un verdict (`utile`, `a-creuser`, `gadget`, `hors-sujet`) avec une pertinence sur 5, jugée pour le lecteur décrit dans `VEILLE_CONTEXT` (`.env` de la collection). Pour la veille, mettre `OCR_LANGUAGES=en,fr` (défaut `en,ja`).
+La phase `veille` restitue tout ce que dit la vidéo (une liste « 20 points » est reconstituée en entier à partir de la transcription et de l'OCR des frames), analyse les dépôts à partir de leur README et rend un verdict (`utile`, `a-creuser`, `gadget`, `hors-sujet`) avec une pertinence sur 5, jugée pour le lecteur décrit dans `VEILLE_CONTEXT` (`.env` de la collection).
 
 - `Repos/<owner>-<nom>.md` : un dépôt, toutes vidéos confondues (section « Vu dans »).
 - `Astuces/<titre>.md` : post sans dépôt résolu (outil, tip IA, prompt, tuto), avec les noms non identifiés et le mot-clé CTA.
@@ -140,7 +140,7 @@ Pour forcer un re-traitement : `--force` sur `scrape`, ou supprimer manuellement
 
 | Phase | Module | Entrée | Sortie | Coût |
 |---|---|---|---|---|
-| 1. **Scrape** | `extract.py` | shortcodes | `data/raw/<sc>.json` | local (Playwright + yt-dlp + Whisper + EasyOCR) |
+| 1. **Scrape** | `extract.py` | shortcodes | `data/raw/<sc>.json` | local (Playwright + yt-dlp + Whisper + RapidOCR) |
 | 2. **Interpret** | `interpret_runner.py` → skill | `data/raw/` | `data/enriched/<sc>.json` + sentinelle `data/.enriched.done[.N]` | abonnement Claude Code (aucun overage) |
 | 3. **Export** | `exporters/` | `data/enriched/` | `output/<slug>.xlsx` + `output/obsidian/` | local |
 
@@ -148,11 +148,11 @@ Les fichiers médias intermédiaires (mp4, wav, frames jpg) sont **supprimés au
 
 ## Accélération GPU (recommandé)
 
-Avec une GPU NVIDIA + CUDA, Whisper et EasyOCR passent sur GPU automatiquement (détection via `torch.cuda.is_available()`).
+Avec une GPU NVIDIA + CUDA, Whisper et RapidOCR (moteur torch) passent sur GPU automatiquement (détection via `torch.cuda.is_available()`).
 
 **Speedup constaté** : ~5× sur un RTX 4060 Laptop (33 s/post vs 150 s/post CPU).
 
-Si CUDA n'est pas installé, fallback CPU silencieux (Whisper int8, EasyOCR `gpu=False`). Pour installer PyTorch CUDA, le `pyproject.toml` pointe déjà vers l'index `pytorch-cu128` — un simple `uv sync` télécharge les wheels CUDA (~4 GB).
+Si CUDA n'est pas installé, fallback CPU silencieux (Whisper int8, RapidOCR sur CPU). Pour installer PyTorch CUDA, le `pyproject.toml` pointe déjà vers l'index `pytorch-cu128` — un simple `uv sync` télécharge les wheels CUDA (~4 GB).
 
 ## Options CLI avancées
 
@@ -161,7 +161,7 @@ Si CUDA n'est pas installé, fallback CPU silencieux (Whisper int8, EasyOCR `gpu
 | Option | Défaut | Effet |
 |---|---|---|
 | `--frame-interval 2.0` | 2 s | Intervalle entre frames vidéo échantillonnées. `1.0` = 2× plus de frames (+50% temps). |
-| `--ocr-confidence 0.4` | 0.4 | Seuil EasyOCR (0-1). Plus haut = moins de bruit, mais perte de texte flou. |
+| `--ocr-confidence 0.4` | 0.4 | Seuil de confiance OCR (0-1). Plus haut = moins de bruit, mais perte de texte flou. |
 | `--frame-dedup / --no-frame-dedup` | ON | Skip les frames quasi-identiques (dHash perceptuel) avant OCR. |
 | `--dedup-threshold 6` | 6 | Distance Hamming max pour considérer 2 frames identiques (0-64). Plus bas = plus strict. |
 | `--dedup-mode bands` | `bands` | `bands` = hash top+bottom 30% (cible overlays texte IG). `full` = hash image entière. |
@@ -234,7 +234,7 @@ Le runner Python lit, consomme (`unlink`), et agrège les stats. Permet aussi le
 
 ## Limitations connues
 
-- **Compatibilité OCR EasyOCR** : `["en", "ja"]` uniquement (le français n'est pas combinable avec le japonais — limitation EasyOCR). Le texte français passe via la transcription Whisper et la caption IG.
+- **OCR** : RapidOCR avec le modèle PP-OCRv6, qui lit dans une même passe le latin (accents compris), le japonais et le chinois. Plus besoin de choisir les langues.
 - **Posts inaccessibles** : ~5-10 % des shortcodes d'une collection peuvent être indisponibles (compte privé, post supprimé, erreur IG temporaire). Échec silencieux par post, le pipeline continue.
 - **Rate limit Instagram** : 1 session Playwright + 1 stream yt-dlp à la fois — la parallélisation phase 1 risquerait un ban.
 - **Console Windows cp1252** : les emojis Rich peuvent crasher PowerShell 5.1. Workaround : `$env:PYTHONIOENCODING="utf-8"` avant chaque commande.
