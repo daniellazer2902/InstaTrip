@@ -125,3 +125,36 @@ def test_fetch_repo_details_collects_readme_and_signals():
     assert d["topics"] == ["ai"] and d["open_issues"] == 3
     assert d["latest_release"] == {"tag": "v1.2", "published_at": "2026-10-01"}
     assert d["readme"].startswith("# Hello") and d["readme_truncated"] is True
+
+
+def _api_repo(full, stars=40):
+    return {
+        "full_name": full, "html_url": f"https://github.com/{full}", "description": "d",
+        "stargazers_count": stars, "language": "Python", "pushed_at": "2026-11-30T00:00:00Z",
+        "license": {"spdx_id": "MIT"}, "archived": False,
+    }
+
+
+def test_ocr_confused_owner_is_recovered():
+    # OCR a lu « NyxeraOx » (lettre O) pour « Nyxera0x » (zéro).
+    calls = []
+
+    def run(args):
+        calls.append(args)
+        if args[:2] == ["api", "repos/Nyxera0x/blueprint"]:
+            return json.dumps(_api_repo("Nyxera0x/blueprint"))
+        if args[0] == "api":
+            return None
+        return json.dumps([_search_item("palantir/blueprint", 22000)])
+
+    res = resolve_candidate("NyxeraOx/blueprint", runner=run, pause=0)
+    assert res["full_name"] == "Nyxera0x/blueprint"
+    assert res["confidence"] == "a-verifier"
+    assert not any(c[0] == "search" for c in calls)
+
+
+def test_owner_mismatch_homonym_is_flagged():
+    run = fake_runner(search=[_search_item("palantir/blueprint", 22000)])
+    res = resolve_candidate("someone/blueprint", runner=run, pause=0)
+    assert res["full_name"] == "palantir/blueprint"
+    assert res["confidence"] == "a-verifier"

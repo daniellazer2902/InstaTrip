@@ -85,28 +85,37 @@ def fetch_post(shortcode: str, state_path: Path) -> dict:
         html = page.content()
         media = parse_post_media(html)
         image_urls = list(media["image_urls"])
-        if not media["is_video"]:
-            # Carrousel : cliquer "Suivant" pour charger chaque slide. On ne
-            # collecte que les images DANS le conteneur carrousel pour éviter
-            # les avatars, vignettes de posts suggérés et avatars de commentaires.
-            # Les posts mono-image n'ont pas de conteneur carrousel : og:image
-            # (déjà dans image_urls) sert de socle.
-            for _ in range(20):  # garde-fou anti-boucle
-                for img in page.query_selector_all("[aria-roledescription='carousel'] img"):
-                    src = img.get_attribute("src")
-                    if src and src.startswith("http") and src not in image_urls:
-                        image_urls.append(src)
-                nxt = page.query_selector(
-                    "[aria-roledescription='carousel'] button[aria-label='Next'], "
-                    "[aria-roledescription='carousel'] button[aria-label='Suivant']"
-                )
-                if not nxt:
-                    break
-                try:
-                    nxt.click(timeout=1000)
-                    page.wait_for_timeout(600)
-                except Exception:
-                    break
+        # Carrousel : collecté même si is_video est vrai, car la détection vidéo
+        # (clé "video_versions" dans le HTML) donne des faux positifs sur les
+        # posts photo. Si yt-dlp trouve bien une vidéo, ces images sont ignorées.
+        # Carrousel : cliquer "Suivant" pour charger chaque slide. On ne
+        # collecte que les images DANS le conteneur carrousel pour éviter
+        # les avatars, vignettes de posts suggérés et avatars de commentaires.
+        # Les posts mono-image n'ont pas de conteneur carrousel : og:image
+        # (déjà dans image_urls) sert de socle.
+        for _ in range(20):  # garde-fou anti-boucle
+            # IG a retiré aria-roledescription='carousel' : les slides sont
+            # désormais des <li> d'une liste dans <main>. On garde l'ancien
+            # sélecteur en premier et le nouveau en repli.
+            for img in page.query_selector_all(
+                "[aria-roledescription='carousel'] img, main ul li img"
+            ):
+                src = img.get_attribute("src")
+                if src and src.startswith("http") and src not in image_urls:
+                    image_urls.append(src)
+            nxt = page.query_selector(
+                "[aria-roledescription='carousel'] button[aria-label='Next'], "
+                "[aria-roledescription='carousel'] button[aria-label='Suivant'], "
+                "main button[aria-label='Next'], "
+                "main button[aria-label='Suivant']"
+            )
+            if not nxt:
+                break
+            try:
+                nxt.click(timeout=1000)
+                page.wait_for_timeout(600)
+            except Exception:
+                break
         browser.close()
     data = parse_post_html(html)
     data["url"] = url

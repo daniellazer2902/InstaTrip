@@ -94,6 +94,29 @@ def _from_search(item: dict, confidence: str, query: str) -> dict:
     }
 
 
+# Confusions fréquentes de l'OCR (ex. « Nyxera0x » lu « NyxeraOx »).
+_OCR_CONFUSABLES = {"o": "0", "0": "o", "l": "1", "1": "l", "i": "1", "s": "5", "5": "s"}
+MAX_OWNER_VARIANTS = 8
+
+
+def ocr_owner_variants(owner: str) -> list[str]:
+    """Variantes de l'owner obtenues en corrigeant une confusion OCR à la fois,
+    plus la variante où toutes les confusions sont corrigées."""
+    variants: list[str] = []
+    swapped_all = []
+    for i, ch in enumerate(owner):
+        alt = _OCR_CONFUSABLES.get(ch.lower())
+        if alt:
+            v = owner[:i] + alt + owner[i + 1:]
+            if v not in variants:
+                variants.append(v)
+        swapped_all.append(alt or ch)
+    full = "".join(swapped_all)
+    if full != owner and full not in variants:
+        variants.append(full)
+    return variants[:MAX_OWNER_VARIANTS]
+
+
 def resolve_candidate(raw: str, runner: Runner = gh_runner, pause: float = SEARCH_PAUSE_S) -> dict:
     """Résout un candidat. confidence :
     - `exact` : owner/nom vérifié via l'API
@@ -109,6 +132,14 @@ def resolve_candidate(raw: str, runner: Runner = gh_runner, pause: float = SEARC
                 return _from_api(json.loads(out), "exact", raw)
             except (json.JSONDecodeError, KeyError):
                 pass
+        # Owner introuvable : essayer les confusions OCR (O/0, l/1...).
+        for variant in ocr_owner_variants(owner):
+            out = runner(["api", f"repos/{variant}/{name}"])
+            if out:
+                try:
+                    return _from_api(json.loads(out), "a-verifier", raw)
+                except (json.JSONDecodeError, KeyError):
+                    pass
 
     out = runner(["search", "repos", name, "--limit", "10", "--json", SEARCH_FIELDS])
     if pause:
@@ -124,12 +155,19 @@ def resolve_candidate(raw: str, runner: Runner = gh_runner, pause: float = SEARC
 
     target = _norm(name)
     same = [i for i in items if _norm(i.get("name", "")) == target]
+    owner_mismatch = False
     if owner:
         same_owner = [i for i in same if i["fullName"].split("/")[0].lower() == owner.lower()]
+        owner_mismatch = bool(same) and not same_owner
         same = same_owner or same
     if same:
         best = max(same, key=lambda i: i.get("stargazersCount", 0))
-        conf = "nom-exact" if best.get("stargazersCount", 0) >= LOW_STARS else "a-verifier"
+        # Un owner cité mais différent du résultat = homonyme probable, pas une
+        # correspondance fiable (ex. « NyxeraOx/blueprint » → palantir/blueprint).
+        if owner_mismatch or best.get("stargazersCount", 0) < LOW_STARS:
+            conf = "a-verifier"
+        else:
+            conf = "nom-exact"
         return _from_search(best, conf, raw)
     best = max(items, key=lambda i: i.get("stargazersCount", 0))
     return _from_search(best, "a-verifier", raw)
