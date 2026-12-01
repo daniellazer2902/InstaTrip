@@ -28,7 +28,7 @@ def test_ingest_writes_bundle(tmp_path, monkeypatch):
         return [(f, 12.0)]
     monkeypatch.setattr(teams, "sample_frames_with_timecodes", fake_sample)
     monkeypatch.setattr(teams, "dedup_frames_tc", lambda frames, **k: frames)
-    monkeypatch.setattr(teams, "ocr_images", lambda paths, min_confidence, languages: ["Domain | API"])
+    monkeypatch.setattr(teams, "ocr_images", lambda paths, min_confidence: ["Domain | API"])
 
     bundle_path = teams.ingest(
         input_dir=input_dir, data_dir=data_dir, slug="demo",
